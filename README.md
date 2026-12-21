@@ -1,6 +1,6 @@
 # henrik-skills
 
-Five agent skills in the open Agent Skills layout (`SKILL.md` with frontmatter). They work in Claude Code and any harness that reads `~/.agents/skills`.
+Six agent skills in the open Agent Skills layout (`SKILL.md` with frontmatter). They work in Claude Code and any harness that reads `~/.agents/skills`.
 
 | Skill | What it does | Reach for it when |
 |---|---|---|
@@ -8,6 +8,7 @@ Five agent skills in the open Agent Skills layout (`SKILL.md` with frontmatter).
 | `/architecture-review` | Finds costly dependencies, duplicated logic, unfinished features, special cases and redundant tests. Ranks changes by their root cause and the evidence behind them. | "Assess this codebase", "this part is painful to change", "full of hacks", "too many tests" |
 | `/delegate-subagents` | Runs external agent CLIs (codex, claude, grok, cursor, omp, pi, devin) in parallel and reconciles their output. *Execute* mode runs a handoff plan on a cheaper agent in its own worktree and reviews the result | "Ask codex and claude", "second opinion", "run slice 1 on sonnet" |
 | `/summary-tables` | Formats status and close-out readouts as one evidence-backed table | "Is #88 done?", "what shipped?" |
+| `/managed-playwright` | Keeps a temporary shared Chromium browser tied to its task owner, with automatic cleanup and a maximum lifetime | "Reuse a browser between test scripts", "clean up a browser helper" |
 | `/issue-brief` | Writes or rewrites a tracker issue (Linear, GitHub, Jira) as a brief another agent can start cold: facts verified in the code at a commit, decisions settled first, stop conditions, and numbered acceptance criteria that each say how they are verified | "Write an issue for this", "make this issue ready for an agent", "polish these issues" |
 
 ## The design doc flow
@@ -114,6 +115,7 @@ Claude Code can turn a skill off in `~/.claude/settings.json` under `skillOverri
 
 ```bash
 python3 scripts/check_skills.py
+node --test managed-playwright/tests/lifecycle.test.mjs
 ```
 
 Checks frontmatter, SKILL.md length, that every `references/` and `scripts/` path a skill names exists, that every slash-named skill in a Markdown file is in this repo, and that each `evals/evals.json` parses and its fixture files, project folders and setup scripts exist.
