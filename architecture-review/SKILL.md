@@ -35,7 +35,11 @@ Find where the structure makes change expensive, prove it with evidence, and ran
 
 ## When the user picks candidates
 
-Hand the pick to `/design-doc` as the source for a refactor (usually *Small*; *Full* if it moves contracts or data between modules). When the user picks several candidates that share a root cause or touch the same modules, make them **one** *Full* doc with a slice per candidate, not one doc each. Its build plan must:
+Use `/design-doc` for the selected refactors. A single candidate usually calls for a *Small* doc. Use a *Full* doc when contracts or data move between modules. Group candidates that share a root cause or touch the same modules in one *Full* doc with a slice per candidate. Give independent candidates separate docs and record any ordering dependencies in each build plan.
+
+Cite the report path and candidate IDs (`C1`, `C2`). Copy each candidate's evidence and proposed change into the doc so it remains usable after the temporary report expires. If another agent will implement the work, request a handoff plan per slice from `/design-doc`.
+
+Each build plan must
 
 - start with **characterization tests** wherever the code to change has no test at a seam (see `references/legacy.md`);
 - change in small, reversible slices that keep the build green, never a rewrite;
