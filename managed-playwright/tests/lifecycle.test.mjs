@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ test('rejects an unowned helper before loading a browser', () => {
   assert.match(result.stderr, /owner-pid/);
 });
 
-async function launch(t, { minutes = 5, hangClose = false } = {}) {
+async function launch(t, { minutes = 5, closeMode = 'normal' } = {}) {
   const project = await mkdtemp(path.join(os.tmpdir(), 'managed-playwright-test-'));
   await mkdir(path.join(project, 'node_modules/playwright-core'), { recursive: true });
   await writeFile(path.join(project, 'package.json'), '{}');
@@ -37,10 +37,15 @@ exports.chromium = { async launchServer() {
   });
   await once(child, 'message');
   const server = new EventEmitter();
-  child.once('exit', () => server.emit('close'));
+  child.once('exit', () => {
+    // Prove the helper observed the exit, even on hosts that promptly reap orphans.
+    require('node:fs').writeFileSync(${JSON.stringify(path.join(project, 'reaped'))}, String(child.pid));
+    server.emit('close');
+  });
   server.process = () => child;
   server.close = async () => {
-    if (process.env.FAKE_CLOSE_HANG) return new Promise(() => {});
+    if (process.env.FAKE_CLOSE === 'hung') return new Promise(() => {});
+    if (process.env.FAKE_CLOSE === 'rejected') throw new Error('close failed');
     if (child.exitCode !== null || child.signalCode !== null) return;
     const exited = once(child, 'exit');
     child.kill('SIGTERM');
@@ -52,7 +57,7 @@ exports.chromium = { async launchServer() {
   const owner = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
   const child = spawn(runtime, [helper, '--project', project, '--owner-pid', String(owner.pid),
     '--port', '19439', '--max-minutes', String(minutes)], {
-    env: { ...process.env, ...(hangClose ? { FAKE_CLOSE_HANG: '1' } : {}) },
+    env: { ...process.env, FAKE_CLOSE: closeMode },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '', stderr = '', browserPid;
@@ -73,7 +78,8 @@ exports.chromium = { async launchServer() {
     await sleep(20);
   }
   assert.ok(browserPid, `Helper did not become ready: ${stderr}`);
-  return { child, owner, browserPid, exited, output: () => stdout };
+  return { child, owner, browserPid, exited, output: () => stdout,
+    reaped: () => readFile(path.join(project, 'reaped'), 'utf8') };
 }
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
@@ -110,11 +116,13 @@ test('maximum lifetime closes the browser with a live owner', { timeout: 10000 }
   assert.match(run.output(), /lifetime-expired/);
 });
 
-test('a hung close forcibly stops only its own browser', { timeout: 12000 }, async t => {
-  const run = await launch(t, { hangClose: true });
-  run.child.kill('SIGTERM');
-  assert.deepEqual(await run.exited, [1, null]);
-  for (let n = 0; n < 50 && alive(run.browserPid); n++) await sleep(20);
-  assert.equal(alive(run.browserPid), false);
-  assert.equal(alive(run.owner.pid), true);
-});
+for (const closeMode of ['hung', 'rejected']) {
+  test(`a ${closeMode} close reaps only its own browser before exit`, { timeout: 12000 }, async t => {
+    const run = await launch(t, { closeMode });
+    run.child.kill('SIGTERM');
+    assert.deepEqual(await run.exited, [1, null]);
+    assert.equal(await run.reaped(), String(run.browserPid));
+    assert.equal(alive(run.browserPid), false);
+    assert.equal(alive(run.owner.pid), true);
+  });
+}

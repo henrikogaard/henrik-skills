@@ -48,8 +48,8 @@ const report = event => console.log(JSON.stringify({ ...event, pid: process.pid 
 function requestStop(reason) {
   if (!stopping) { stopping = true; stopRequested(reason); }
 }
-process.once('SIGTERM', () => requestStop('SIGTERM'));
-process.once('SIGINT', () => requestStop('SIGINT'));
+process.on('SIGTERM', () => requestStop('SIGTERM'));
+process.on('SIGINT', () => requestStop('SIGINT'));
 deadline = setTimeout(() => requestStop('lifetime-expired'), lifetime);
 poll = setInterval(async () => {
   if (checking || stopping) return;
@@ -60,6 +60,7 @@ poll = setInterval(async () => {
     requestStop('owner-exited');
 }, 1000);
 
+let closeDeadline;
 try {
   const require = createRequire(path.join(path.resolve(values.project), 'package.json'));
   let chromium;
@@ -86,21 +87,25 @@ try {
   clearInterval(poll);
   clearTimeout(deadline);
   report({ event: 'stopping', reason });
-  // Keep the deadline active even if browser.close never settles.
-  const fallback = setTimeout(() => {
-    if (browserProcess.exitCode === null && browserProcess.signalCode === null)
-      browserProcess.kill('SIGKILL');
-    process.exit(1);
-  }, 5000);
-  await server.close();
-  clearTimeout(fallback);
+  const timeout = new Promise((_, reject) => {
+    closeDeadline = setTimeout(() => reject(new Error('Browser close timed out')), 5000);
+  });
+  await Promise.race([server.close(), timeout]);
+  clearTimeout(closeDeadline);
   process.exit(0);
 } catch (error) {
   clearInterval(poll);
   clearTimeout(deadline);
-  // Playwright handles failed launch cleanup; an established browser is our own child.
-  const child = server?.process();
-  if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  clearTimeout(closeDeadline);
   console.error(error.message);
+  const child = server?.process();
+  if (child && child.exitCode === null && child.signalCode === null) {
+    // Reap our child before exiting. Bound the wait if the OS cannot stop it.
+    await new Promise(resolve => {
+      child.once('exit', resolve);
+      setTimeout(resolve, 1000);
+      child.kill('SIGKILL');
+    });
+  }
   process.exit(1);
 }

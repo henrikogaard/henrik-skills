@@ -42,8 +42,9 @@ Do this on task completion or cancellation. If a preview is intentionally left
 running, hand off its purpose, owner, port and lifetime explicitly.
 
 The helper also shuts down when the browser closes or crashes, the owner's PID
-disappears or is reused, SIGINT/SIGTERM arrives, or its lifetime expires. A hung
-close gets a five-second deadline, then only its own browser child is force-stopped.
+disappears or is reused, SIGINT/SIGTERM arrives, or its lifetime expires. If
+closing fails or takes longer than five seconds, the helper stops its own browser
+child and waits up to one more second for the child to exit before reporting failure.
 These safeguards apply only to browsers launched by this helper; they cannot
 retroactively supervise arbitrary detached processes.
 
